@@ -5,56 +5,51 @@ source("Config.R")
 
 # COMMAND ----------
 
-# DBTITLE 1,Retrieve SAS Token manually
-# Open the link and copy/paste the code
-#library(AzureAuth)
-#library(AzureKeyVault)
-#token <- AzureAuth::get_azure_token(
-#  resource = "https://vault.azure.net",
-#  tenant = "common", app = Azure_App_ID,
-#  auth_type = "device_code"
-#)
-
-#vault <- AzureKeyVault::key_vault(Azure_URL, token = token) # Azure_URL - name of URL relating to SAS key vault
-#SAStok <- vault$secrets$get(SAS_Secret) # Name of SAS Secret relating to ADLS Container
-#sas_value <- SAStok$value
+# DBTITLE 1,Load Python Libraries
+# MAGIC %python
+# MAGIC from pyspark.sql.functions import when, col, concat, year, month, lpad, col, lit, to_date, substring
+# MAGIC from datetime import date
+# MAGIC from pyspark.sql import functions as F
+# MAGIC from pyspark.dbutils import DBUtils
 
 # COMMAND ----------
 
-# DBTITLE 1,Retrieve SAS token from Azure Data Factory
-dbutils.widgets.text("secure", "", "Enter SAS Token")
-sas_value <-dbutils.widgets.get("secure")
+# DBTITLE 1,Load Python Functions
+# MAGIC %run ./Functions_Py
+
+# COMMAND ----------
+
+# DBTITLE 1,Load Python Config
+# MAGIC %run ./Config_Py
 
 # COMMAND ----------
 
 # DBTITLE 1,Load Libraries
-remotes::install_version("rlang", version = "1.3.0")
+remotes::install_version("rlang", version = "1.1.6")
 library(dplyr)
 library(tidyr)
 library(lubridate)
-library(AzureStor)
 remotes::install_version("CUSUMdesign", version = "1.1.5")
 library(CUSUMdesign)
 install.packages(c("httr2","bizdays","timeDate"))
 library("httr2")
 library(bizdays)
 library(timeDate)
-library(arrow)
 library(glue)
 
 # COMMAND ----------
 
-# Set up Links to Analysis Lake
-adls <- storage_endpoint(Azure_Storage_URL, sas = sas_value)
-cont <- storage_container(adls, Azure_Storage_Container)
+# DBTITLE 1,Set up Spark Connection
+library(sparklyr)
+sc <- spark_connect(method="databricks")
 
 # COMMAND ----------
 
 # DBTITLE 1,Load Data
-Data_Ref_Rate <- storage_read_csv(cont, Path_Ref_Rate , show_col_types = FALSE) 
-Data_Provider_Site <- storage_read_csv(cont, Path_Provider_Site , show_col_types = FALSE) 
-Data_Events <- storage_read_csv(cont, Path_Events, show_col_types = FALSE) %>% mutate(test_date = as.Date(test_date, format="%Y-%m-%d"))
-Data_Denoms <- storage_read_csv(cont, Path_Denoms , show_col_types = FALSE)
+Data_Ref_Rate <- tbl(sc,  Path_Ref_Rate ) %>% collect()
+Data_Provider_Site <- tbl(sc, Path_Provider_Site) %>% collect()
+Data_Events <- tbl(sc, Path_Events) %>% collect()
+Data_Denoms <- tbl(sc, Path_Denoms) %>% collect()
 
 # COMMAND ----------
 
@@ -494,8 +489,10 @@ select (ID,Site_Code,Site_Name,ODS_Code,ODS_Name)
 # COMMAND ----------
 
 # DBTITLE 1,Load in Previous Signal Summary
-Old_Signal_Summary <- storage_read_csv(cont, Path_Output_Signal_Summary, show_col_types = FALSE) %>%
-mutate(Date_Email = as.Date(Date_Email, format="%d/%m/%Y"))
+Old_Signal_Summary <- tbl(sc,  Path_Signal_Summary) %>% collect()
+
+#Old_Signal_Summary <- storage_read_csv(cont, Path_Output_Signal_Summary, show_col_types = FALSE) %>%
+#mutate(Date_Email = as.Date(Date_Email, format="%d/%m/%Y"))
 
 # COMMAND ----------
 
@@ -573,36 +570,43 @@ filter(Level_of_Signal_New < Level_of_Signal_Old)
 
 # COMMAND ----------
 
+# DBTITLE 1,Convert Outputs to temporary UC
+Create_temp_UC_table(New_Signal_Summary, Temp_UC_Path_Signal_Summary)
+Create_temp_UC_table(Final_Table,Temp_UC_Path_Final_Table)
+
+# COMMAND ----------
+
 # DBTITLE 1,Save Signal Summary
-storage_write_csv(New_Signal_Summary, cont, file = Path_Output_Signal_Summary) # Save latest version for use next time code is run
-Daily_Path =paste0(Signal_Summary_Folder,Sys.Date(),".csv")
-storage_write_csv(New_Signal_Summary, cont, file = Daily_Path) # Keep a record of all daily summaries
+# MAGIC %python
+# MAGIC save_to_Analysis_Lake_CSV(Temp_UC_Path_Signal_Summary,Path_Output_Signal_Summary) # Save latest version for use next time code is run
+# MAGIC Daily_Path = Signal_Summary_Folder + str(date.today()) + ".csv"
+# MAGIC save_to_Analysis_Lake_CSV(Temp_UC_Path_Signal_Summary,Daily_Path)
 
 # COMMAND ----------
 
 # DBTITLE 1,Save Output PROD
-storage_write_csv(Final_Table, cont, file = Path_Output_PROD)
-Write_to_Lake_Parquet(Final_Table, file = Path_Output_PROD_Parquet)
+# MAGIC %python
+# MAGIC save_to_Analysis_Lake_CSV(Temp_UC_Path_Final_Table, Path_Output_PROD)
+# MAGIC save_to_Analysis_Lake_Parquet(Temp_UC_Path_Final_Table, Path_Output_PROD_Parquet)
 
 # COMMAND ----------
 
 # DBTITLE 1,Save Output UAT
-#storage_write_csv(Final_Table, cont, file = Path_Output_UAT)
-#Write_to_Lake_Parquet(Final_Table, file = Path_Output_UAT_Parquet)
+# MAGIC %python
+# MAGIC #save_to_Analysis_Lake_CSV(Temp_UC_Path_Final_Table, Path_Output_UAT)
+# MAGIC #save_to_Analysis_Lake_Parquet(Temp_UC_Path_Final_Table, Path_Output_UAT_Parquet)
 
 # COMMAND ----------
 
 # DBTITLE 1,Send Notification to copyback PROD data
 # Copy the file from UDALCB_InstructionFile_Source to UDALCB_InstructionFile_Destination
-Copyback_File_PROD <- storage_read_csv(cont,UDAL_CB_Source_Location_PROD)
-storage_write_csv(Copyback_File_PROD, cont, file = UDAL_CB_Destination_PROD)
+dbutils.fs.cp(UDAL_CB_Source_Location_PROD, UDAL_CB_Destination_PROD)
 
 # COMMAND ----------
 
 # DBTITLE 1,Send Notification to copy back UAT Data
 # Copy the file from UDALCB_InstructionFile_Source to UDALCB_InstructionFile_Destination
-#Copyback_File_UAT <- storage_read_csv(cont,UDAL_CB_Source_Location_UAT)
-#storage_write_csv(Copyback_File_UAT, cont, file = UDAL_CB_Destination_UAT)
+dbutils.fs.cp(UDAL_CB_Source_Location_UAT, UDAL_CB_Destination_UAT)
 
 # COMMAND ----------
 

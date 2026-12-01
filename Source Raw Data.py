@@ -271,10 +271,10 @@ All_Births_Complete.createOrReplaceTempView("Denoms_Final") # Convert back to SQ
 
 # COMMAND ----------
 
-save_to_Analysis_Lake("pds_events",Events_Path)
-save_to_Analysis_Lake("Unmapped_Sites_Check",Unmapped_Sites_Path)
-save_to_Analysis_Lake("New_Sites_Count",New_Sites_Path)
-#save_to_Analysis_Lake("Denoms_Final",Denoms_Output_Path) 
+save_to_Analysis_Lake_CSV("pds_events",Events_Path)
+save_to_Analysis_Lake_CSV("Unmapped_Sites_Check",Unmapped_Sites_Path)
+save_to_Analysis_Lake_CSV("New_Sites_Count",New_Sites_Path)
+#save_to_Analysis_Lake_CSV("Denoms_Final",Denoms_Output_Path) 
 
 # COMMAND ----------
 
