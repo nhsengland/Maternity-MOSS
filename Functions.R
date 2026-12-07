@@ -54,8 +54,10 @@ Cusum_Poisson_Counts_Immediate <- function(Data) { #
   return(cusum)
 }
 
-Write_to_Lake_Parquet <- function(Table, file) {
-local_parquet_path <- tempfile(fileext = "temp.parquet")  # Write the data frame to a Parquet file locally
-write_parquet(Table, local_parquet_path)
-storage_upload(cont, local_parquet_path, dest = file)
+Create_temp_UC_table <- function(Table, UC_Location) {
+sparklyr::spark_write_table(
+  sparklyr::sdf_copy_to(sc, Table),
+  name = UC_Location,
+  mode = "overwrite"
+)
 }
