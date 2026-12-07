@@ -606,7 +606,7 @@ dbutils.fs.cp(UDAL_CB_Source_Location_PROD, UDAL_CB_Destination_PROD)
 
 # DBTITLE 1,Send Notification to copy back UAT Data
 # Copy the file from UDALCB_InstructionFile_Source to UDALCB_InstructionFile_Destination
-dbutils.fs.cp(UDAL_CB_Source_Location_UAT, UDAL_CB_Destination_UAT)
+#dbutils.fs.cp(UDAL_CB_Source_Location_UAT, UDAL_CB_Destination_UAT)
 
 # COMMAND ----------
 
